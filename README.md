@@ -46,3 +46,12 @@ npm run preview
 Vite + TypeScript, без UI-фреймворков. Логика поля вынесена в
 `src/game.ts`, интерфейс — в `src/main.ts`, звуки синтезируются через Web Audio
 (`src/sound.ts`).
+
+## Деплой
+
+Каждый пуш в `main` автоматически собирает игру и публикует её на GitHub Pages
+через workflow `.github/workflows/deploy.yml`.
+
+Игра доступна по адресу:
+<https://dilesoft.github.io/mineswapper/>
+
