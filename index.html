@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#070b16" />
+    <meta
+      name="description"
+      content="Сапёр с отменой взрыва: подорвались — верните ход, но все мины переедут на другие закрытые клетки."
+    />
+    <title>Сапёр: Отмена</title>
+  </head>
+  <body>
+    <div class="app">
+      <header class="header">
+        <div class="brand">
+          <div class="logo" aria-hidden="true">💣</div>
+          <div class="brand-text">
+            <h1>Сапёр <span class="accent">Отмена</span></h1>
+            <p>Подорвался? Отмени взрыв — но мины переедут.</p>
+          </div>
+        </div>
+        <div class="difficulty" id="difficulty" role="group" aria-label="Сложность">
+          <button type="button" data-level="beginner" class="chip" aria-pressed="true">
+            Новичок
+          </button>
+          <button type="button" data-level="amateur" class="chip" aria-pressed="false">
+            Любитель
+          </button>
+          <button type="button" data-level="expert" class="chip" aria-pressed="false">
+            Профи
+          </button>
+        </div>
+      </header>
+
+      <main class="panel">
+        <div class="hud">
+          <div class="stats">
+            <div class="stat">
+              <span class="stat-label">Мины</span>
+              <strong id="mine-count">10</strong>
+            </div>
+            <div class="stat">
+              <span class="stat-label">Время</span>
+              <strong id="timer">00:00</strong>
+            </div>
+            <div class="stat">
+              <span class="stat-label">Отмены</span>
+              <strong id="undo-count">0</strong>
+            </div>
+            <div class="stat">
+              <span class="stat-label">Рекорд</span>
+              <strong id="best-time">—</strong>
+            </div>
+          </div>
+
+          <div class="controls">
+            <button
+              type="button"
+              id="flag-mode"
+              class="tool"
+              aria-pressed="false"
+              title="Режим флажков (F)"
+            >
+              <span class="tool-icon" aria-hidden="true">🚩</span>
+              <span class="tool-label">Флажки</span>
+            </button>
+            <button
+              type="button"
+              id="restart"
+              class="restart"
+              title="Новая игра (R)"
+              aria-label="Новая игра"
+            >
+              🙂
+            </button>
+            <button
+              type="button"
+              id="sound"
+              class="tool"
+              aria-pressed="true"
+              title="Звук"
+            >
+              <span class="tool-icon" id="sound-icon" aria-hidden="true">🔊</span>
+              <span class="tool-label">Звук</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="board-wrap" id="board-wrap">
+          <div class="board" id="board" role="grid" aria-label="Игровое поле"></div>
+        </div>
+
+        <div class="legend">
+          <span><b>ЛКМ</b> открыть</span>
+          <span><b>ПКМ</b> флажок</span>
+          <span><b>Удержание</b> флажок на телефоне</span>
+          <span><b>R</b> заново</span>
+        </div>
+      </main>
+
+      <section class="rules" aria-label="Как играть">
+        <article class="rule">
+          <div class="rule-icon" aria-hidden="true">🖱️</div>
+          <div>
+            <h2>Открывайте клетки</h2>
+            <p>Число показывает, сколько мин рядом. Пустые области открываются сами.</p>
+          </div>
+        </article>
+        <article class="rule rule-danger">
+          <div class="rule-icon" aria-hidden="true">💥</div>
+          <div>
+            <h2>Подорвались — отмените</h2>
+            <p>Взрыв можно отменить в любой момент. Все мины переедут на другие закрытые клетки.</p>
+          </div>
+        </article>
+        <article class="rule rule-warn">
+          <div class="rule-icon" aria-hidden="true">🔢</div>
+          <div>
+            <h2>Числа обновляются</h2>
+            <p>После отмены числа на открытых клетках пересчитываются: старая информация устаревает.</p>
+          </div>
+        </article>
+      </section>
+
+      <footer class="footer">
+        Классический сапёр с одним исключением · Vite + TypeScript
+      </footer>
+    </div>
+
+    <div class="overlay" id="overlay" hidden>
+      <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="modal-icon" id="modal-icon" aria-hidden="true">💥</div>
+        <h2 id="modal-title">Бум!</h2>
+        <p id="modal-text"></p>
+        <div class="modal-actions" id="modal-actions"></div>
+        <p class="modal-note" id="modal-note" hidden></p>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
