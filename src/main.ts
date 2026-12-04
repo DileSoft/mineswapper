@@ -44,6 +44,13 @@ const modalActionsEl = must<HTMLDivElement>('#modal-actions');
 const modalNoteEl = must<HTMLElement>('#modal-note');
 const toastEl = must<HTMLDivElement>('#toast');
 
+const confirmOverlayEl = must<HTMLDivElement>('#confirm-overlay');
+const confirmIconEl = must<HTMLElement>('#confirm-icon');
+const confirmTitleEl = must<HTMLElement>('#confirm-title');
+const confirmTextEl = must<HTMLElement>('#confirm-text');
+const confirmYesEl = must<HTMLButtonElement>('#confirm-yes');
+const confirmNoEl = must<HTMLButtonElement>('#confirm-no');
+
 const sound = new SoundFX();
 
 function loadBestTimes(): BestTimes {
@@ -90,10 +97,24 @@ let levelIndex = loadLevelIndex();
 let bestTimes = loadBestTimes();
 let flagMode = false;
 let cellButtons: HTMLButtonElement[][] = [];
-let longPressTimer: number | undefined;
-let longPressHandled = false;
 let fitFrame = 0;
 let toastTimer: number | undefined;
+
+let pendingConfirm: (() => void) | null = null;
+let confirmReturnFocus: HTMLElement | null = null;
+
+type TouchState = {
+  pointerId: number;
+  button: HTMLButtonElement;
+  row: number;
+  col: number;
+  timer: number;
+  startX: number;
+  startY: number;
+};
+
+let touchState: TouchState | null = null;
+let suppressTouchClick = false;
 
 function currentLevel(): Level {
   return LEVELS[levelIndex];
@@ -240,11 +261,60 @@ function fitBoard(): void {
 }
 
 function newGame(): void {
+  cancelTouch();
   game = createGame();
   hideOverlay();
   buildBoard();
   updateHud();
   updateBestTime();
+}
+
+function hasActiveGame(): boolean {
+  return game.status === 'playing' || game.status === 'exploded';
+}
+
+type ConfirmOptions = {
+  icon?: string;
+  title: string;
+  text: string;
+  confirmLabel: string;
+  onConfirm: () => void;
+};
+
+function openConfirm(options: ConfirmOptions): void {
+  pendingConfirm = options.onConfirm;
+  confirmIconEl.textContent = options.icon ?? '🔄';
+  confirmTitleEl.textContent = options.title;
+  confirmTextEl.textContent = options.text;
+  confirmYesEl.textContent = options.confirmLabel;
+  confirmReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  confirmOverlayEl.hidden = false;
+  confirmYesEl.focus({ preventScroll: true });
+}
+
+function closeConfirm(restoreFocus = true): void {
+  const focusTarget = confirmReturnFocus;
+  confirmOverlayEl.hidden = true;
+  pendingConfirm = null;
+  confirmReturnFocus = null;
+  if (restoreFocus && focusTarget?.isConnected) {
+    focusTarget.focus({ preventScroll: true });
+  }
+}
+
+function requestNewGame(): void {
+  if (!hasActiveGame()) {
+    newGame();
+    return;
+  }
+
+  openConfirm({
+    icon: '🔄',
+    title: 'Начать новую игру?',
+    text: 'Текущий прогресс будет потерян: открытые клетки, флажки и время.',
+    confirmLabel: 'Да, начать заново',
+    onConfirm: newGame,
+  });
 }
 
 function showToast(message: string): void {
@@ -259,12 +329,16 @@ function showToast(message: string): void {
   }, 2300);
 }
 
-function setFlagMode(enabled: boolean): void {
+function setFlagMode(enabled: boolean, announce = true): void {
   flagMode = enabled;
   flagModeEl.classList.toggle('active', enabled);
   flagModeEl.setAttribute('aria-pressed', String(enabled));
-  if (enabled) {
-    showToast('🚩 Режим флажков: нажмите на клетку, чтобы поставить флаг');
+  if (announce) {
+    showToast(
+      enabled
+        ? '🚩 Короткое нажатие — флажок, долгое — открыть клетку'
+        : '👆 Короткое нажатие открывает клетку',
+    );
   }
 }
 
@@ -413,7 +487,7 @@ function showWinModal(seconds: number, previous: number | undefined, isRecord: b
     title: 'Поле очищено!',
     text: `Уровень «${currentLevel().name}» пройден за ${formatTime(seconds)}.`,
     note: notes.join(' · '),
-    actions: [{ label: 'Играть снова', variant: 'primary', onClick: newGame }],
+    actions: [{ label: 'Играть снова', variant: 'primary', onClick: requestNewGame }],
   });
 }
 
@@ -424,7 +498,7 @@ function showLostModal(): void {
     title: 'Игра окончена',
     text: 'Мина всё-таки достала. В следующий раз отмените взрыв — правда, мины переедут, а числа придётся пересчитать.',
     note: `Открыто клеток: ${game.openedCount} · Отмен: ${game.undos}`,
-    actions: [{ label: 'Попробовать снова', variant: 'primary', onClick: newGame }],
+    actions: [{ label: 'Попробовать снова', variant: 'primary', onClick: requestNewGame }],
   });
 }
 
@@ -446,12 +520,14 @@ function coordsFromButton(button: HTMLButtonElement): Coord | null {
 }
 
 boardEl.addEventListener('click', (event) => {
-  const button = cellFromEvent(event);
-  if (!button) {
+  // Касания обрабатываются в pointer-событиях, чтобы действие не сработало дважды.
+  if (suppressTouchClick) {
+    suppressTouchClick = false;
     return;
   }
-  if (longPressHandled) {
-    longPressHandled = false;
+
+  const button = cellFromEvent(event);
+  if (!button) {
     return;
   }
   const coords = coordsFromButton(button);
@@ -478,7 +554,39 @@ boardEl.addEventListener('contextmenu', (event) => {
   toggleFlagAt(coords.row, coords.col);
 });
 
+const LONG_PRESS_MS = 380;
+const MOVE_TOLERANCE = 12;
+
+function cancelTouch(): void {
+  if (touchState === null) {
+    return;
+  }
+  window.clearTimeout(touchState.timer);
+  touchState.button.classList.remove('pressing');
+  touchState = null;
+}
+
+function openCellFromTouch(row: number, col: number): void {
+  const cell = game.cellAt(row, col);
+  if (cell?.flagged) {
+    toggleFlagAt(row, col);
+  }
+  revealAt(row, col);
+}
+
+function handleTouchTap(row: number, col: number): void {
+  if (typeof navigator.vibrate === 'function') {
+    navigator.vibrate(12);
+  }
+  if (flagMode) {
+    toggleFlagAt(row, col);
+  } else {
+    revealAt(row, col);
+  }
+}
+
 boardEl.addEventListener('pointerdown', (event) => {
+  suppressTouchClick = event.pointerType !== 'mouse';
   if (event.pointerType === 'mouse') {
     return;
   }
@@ -491,33 +599,78 @@ boardEl.addEventListener('pointerdown', (event) => {
     return;
   }
 
-  if (longPressTimer !== undefined) {
-    window.clearTimeout(longPressTimer);
-  }
-  longPressHandled = false;
-  longPressTimer = window.setTimeout(() => {
-    longPressTimer = undefined;
-    longPressHandled = true;
-    toggleFlagAt(coords.row, coords.col);
-    if (typeof navigator.vibrate === 'function') {
-      navigator.vibrate(25);
+  cancelTouch();
+  button.classList.add('pressing');
+
+  const timer = window.setTimeout(() => {
+    if (touchState === null) {
+      return;
     }
-    window.setTimeout(() => {
-      longPressHandled = false;
-    }, 800);
-  }, 420);
+    const { row, col, button: pressed } = touchState;
+    touchState = null;
+    pressed.classList.remove('pressing');
+    if (typeof navigator.vibrate === 'function') {
+      navigator.vibrate(28);
+    }
+    openCellFromTouch(row, col);
+  }, LONG_PRESS_MS);
+
+  touchState = {
+    pointerId: event.pointerId,
+    button,
+    row: coords.row,
+    col: coords.col,
+    timer,
+    startX: event.clientX,
+    startY: event.clientY,
+  };
 });
 
-function cancelLongPress(): void {
-  if (longPressTimer !== undefined) {
-    window.clearTimeout(longPressTimer);
-    longPressTimer = undefined;
+function finishTouch(event: PointerEvent, cancelled: boolean): void {
+  if (touchState === null || event.pointerId !== touchState.pointerId) {
+    return;
+  }
+
+  const state = touchState;
+  window.clearTimeout(state.timer);
+  state.button.classList.remove('pressing');
+  touchState = null;
+
+  if (!cancelled) {
+    handleTouchTap(state.row, state.col);
   }
 }
 
-boardEl.addEventListener('pointerup', cancelLongPress);
-boardEl.addEventListener('pointercancel', cancelLongPress);
-boardEl.addEventListener('pointerleave', cancelLongPress);
+window.addEventListener(
+  'pointermove',
+  (event) => {
+    if (touchState === null || event.pointerId !== touchState.pointerId) {
+      return;
+    }
+    const movedBy = Math.hypot(
+      event.clientX - touchState.startX,
+      event.clientY - touchState.startY,
+    );
+    if (movedBy > MOVE_TOLERANCE) {
+      cancelTouch();
+    }
+  },
+  { passive: true },
+);
+
+window.addEventListener('pointerup', (event) => {
+  if (event.pointerType === 'mouse') {
+    return;
+  }
+  finishTouch(event, false);
+});
+
+window.addEventListener('pointercancel', (event) => {
+  if (event.pointerType === 'mouse') {
+    return;
+  }
+  finishTouch(event, true);
+});
 
 difficultyEl.addEventListener('click', (event) => {
   const target = event.target;
@@ -533,20 +686,48 @@ difficultyEl.addEventListener('click', (event) => {
   if (index < 0) {
     return;
   }
+
   sound.click();
-  levelIndex = index;
-  try {
-    localStorage.setItem(LEVEL_KEY, LEVELS[index].id);
-  } catch {
-    // Не критично.
+  const nextLevel = LEVELS[index];
+  const applyLevel = (): void => {
+    levelIndex = index;
+    try {
+      localStorage.setItem(LEVEL_KEY, nextLevel.id);
+    } catch {
+      // Не критично.
+    }
+    updateDifficultyButtons();
+    newGame();
+  };
+
+  if (!hasActiveGame()) {
+    applyLevel();
+    return;
   }
-  updateDifficultyButtons();
-  newGame();
+
+  if (index === levelIndex) {
+    openConfirm({
+      icon: '🔄',
+      title: 'Начать заново?',
+      text: `Текущая игра на уровне «${nextLevel.name}» будет потеряна.`,
+      confirmLabel: 'Да, начать заново',
+      onConfirm: applyLevel,
+    });
+    return;
+  }
+
+  openConfirm({
+    icon: '🎚️',
+    title: 'Сменить сложность?',
+    text: `Текущая игра будет прервана. Начнётся уровень «${nextLevel.name}».`,
+    confirmLabel: 'Сменить сложность',
+    onConfirm: applyLevel,
+  });
 });
 
 restartEl.addEventListener('click', () => {
   sound.click();
-  newGame();
+  requestNewGame();
 });
 
 flagModeEl.addEventListener('click', () => {
@@ -560,18 +741,65 @@ soundEl.addEventListener('click', () => {
   soundEl.setAttribute('aria-pressed', String(enabled));
 });
 
+confirmYesEl.addEventListener('click', () => {
+  const action = pendingConfirm;
+  sound.click();
+  closeConfirm(false);
+  action?.();
+});
+
+confirmNoEl.addEventListener('click', () => {
+  sound.click();
+  closeConfirm();
+});
+
+confirmOverlayEl.addEventListener('click', (event) => {
+  if (event.target === confirmOverlayEl) {
+    closeConfirm();
+  }
+});
+
+confirmOverlayEl.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    closeConfirm();
+    return;
+  }
+  if (event.key !== 'Tab') {
+    return;
+  }
+
+  const focusable = [confirmYesEl, confirmNoEl];
+  const index = focusable.indexOf(document.activeElement as HTMLButtonElement);
+  if (event.shiftKey && index <= 0) {
+    event.preventDefault();
+    confirmNoEl.focus();
+  } else if (!event.shiftKey && index === focusable.length - 1) {
+    event.preventDefault();
+    confirmYesEl.focus();
+  }
+});
+
 window.addEventListener('keydown', (event) => {
   if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) {
+    return;
+  }
+  if (!confirmOverlayEl.hidden) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeConfirm();
+    }
     return;
   }
   const target = event.target;
   if (target instanceof HTMLElement && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
     return;
   }
+  suppressTouchClick = false;
   const key = event.key.toLowerCase();
   if (key === 'r' || key === 'к') {
     sound.click();
-    newGame();
+    requestNewGame();
   } else if (key === 'f' || key === 'а') {
     sound.click();
     setFlagMode(!flagMode);
@@ -595,5 +823,5 @@ window.setInterval(() => {
 soundIconEl.textContent = sound.enabled ? '🔊' : '🔇';
 soundEl.setAttribute('aria-pressed', String(sound.enabled));
 updateDifficultyButtons();
-setFlagMode(false);
+setFlagMode(window.matchMedia('(pointer: coarse)').matches, false);
 newGame();

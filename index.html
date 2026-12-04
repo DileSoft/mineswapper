@@ -95,7 +95,7 @@
         <div class="legend">
           <span><b>ЛКМ</b> открыть</span>
           <span><b>ПКМ</b> флажок</span>
-          <span><b>Удержание</b> флажок на телефоне</span>
+          <span><b>Телефон:</b> тап — флажок, удержание — открыть</span>
           <span><b>R</b> заново</span>
         </div>
       </main>
@@ -105,7 +105,7 @@
           <div class="rule-icon" aria-hidden="true">🖱️</div>
           <div>
             <h2>Открывайте клетки</h2>
-            <p>Число показывает, сколько мин рядом. Пустые области открываются сами.</p>
+            <p>Число показывает, сколько мин рядом. На телефоне тап ставит флажок, удержание открывает клетку.</p>
           </div>
         </article>
         <article class="rule rule-danger">
@@ -136,6 +136,26 @@
         <p id="modal-text"></p>
         <div class="modal-actions" id="modal-actions"></div>
         <p class="modal-note" id="modal-note" hidden></p>
+      </div>
+    </div>
+
+    <div class="overlay confirm-overlay" id="confirm-overlay" hidden>
+      <div
+        class="modal modal-small"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="confirm-title"
+        aria-describedby="confirm-text"
+      >
+        <div class="modal-icon" id="confirm-icon" aria-hidden="true">🔄</div>
+        <h2 id="confirm-title">Начать новую игру?</h2>
+        <p id="confirm-text">Текущий прогресс будет потерян.</p>
+        <div class="modal-actions">
+          <button type="button" id="confirm-yes" class="btn btn-primary">
+            Да, начать заново
+          </button>
+          <button type="button" id="confirm-no" class="btn btn-ghost">Отмена</button>
+        </div>
       </div>
     </div>
 
